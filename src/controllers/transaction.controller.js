@@ -84,13 +84,17 @@ async function createTransaction(req, res) {
         })
     }
 
+    try{
+
+    
+
     /**
      * 5. Create transaction (PENDING)
      */
     const session = await mongoose.startSession()
     session.startTransaction()
 
-    try {
+    
         const [transaction] = await transactionModel.create([{
             fromAccount,
             toAccount,
@@ -106,10 +110,9 @@ async function createTransaction(req, res) {
             type: "DEBIT"
         }], { session })
 
-         
-
+          
         await (() => {
-            return new Promise((resolve) => setTimeout(resolve, 100 * 1000));
+            return new Promise((resolve) => setTimeout(resolve, 15 * 1000));
         })()
 
         const [createLedgerEntry] = await ledgerModel.create([{
@@ -124,6 +127,12 @@ async function createTransaction(req, res) {
 
         await session.commitTransaction()
 
+    } catch (error) {
+        return res.status(400).json({
+            message: "Transaction is Pending due to some issue, please retry after sometime",
+        })
+    }
+
         /**
          * 10. Send email notification
          */
@@ -134,15 +143,7 @@ async function createTransaction(req, res) {
             message: "Transaction completed successfully",
             transaction: transaction
         })
-    } catch (error) {
-        if (session.inTransaction()) {
-            await session.abortTransaction()
-        }
-        throw error
-    } finally {
-        session.endSession()
-    }
-}
+    } 
 
 async function createInitialFundsTransaction(req, res){
     const { toAccount, amount, idempotencyKey } = req.body
