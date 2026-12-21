@@ -8,7 +8,7 @@ const tokenBlackListModel = require("../models/blackList.model");
 * POST api/auth/reqister
 */
 async function userRegisterController(req, res) {
-    const { email, password, name } = req.body;
+    const { email, password, name } = req.body || {};
 
     const isExists = await userModel.findOne({
         email: email
@@ -48,7 +48,7 @@ async function userRegisterController(req, res) {
  */
 
 async function userLoginController(req,res) {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     const user = await userModel.findOne({ email }).select("+password");
 
@@ -94,9 +94,12 @@ async function userLogoutController(req, res){
 
     res.cookie("token", "")
 
-    await tokenBlackListModel.create({
-        token: token
-    })
+    const alreadyBlacklisted = await tokenBlackListModel.findOne({ token });
+    if (!alreadyBlacklisted) {
+        await tokenBlackListModel.create({
+            token: token
+        })
+    }
 
     res.status(200).json({
         message: "User logged out successfully"

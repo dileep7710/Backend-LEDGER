@@ -9,7 +9,7 @@ async function createTransaction(req, res) {
     /**
      * 1. Validate request
      */
-    const { fromAccount, toAccount, amount, idempotencyKey } = req.body;
+    const { fromAccount, toAccount, amount, idempotencyKey } = req.body || {};
 
     if(!fromAccount || !toAccount || !amount || !idempotencyKey) {
         return res.status(400).json({
@@ -18,6 +18,7 @@ async function createTransaction(req, res) {
     }
     const fromUserAccount = await accountModel.findOne({
         _id: fromAccount,
+        user: req.user._id 
     })
 
     const toUserAccount = await accountModel.findOne({
@@ -84,6 +85,9 @@ async function createTransaction(req, res) {
         })
     }
 
+    const session = await mongoose.startSession()
+    session.startTransaction()
+
     try{
 
     
@@ -91,10 +95,7 @@ async function createTransaction(req, res) {
     /**
      * 5. Create transaction (PENDING)
      */
-    const session = await mongoose.startSession()
-    session.startTransaction()
 
-    
         const [transaction] = await transactionModel.create([{
             fromAccount,
             toAccount,
@@ -110,11 +111,6 @@ async function createTransaction(req, res) {
             type: "DEBIT"
         }], { session })
 
-          
-        await (() => {
-            return new Promise((resolve) => setTimeout(resolve, 15 * 1000));
-        })()
-
         const [createLedgerEntry] = await ledgerModel.create([{
             account: toAccount,
             amount: amount,
@@ -127,26 +123,30 @@ async function createTransaction(req, res) {
 
         await session.commitTransaction()
 
-    } catch (error) {
-        return res.status(400).json({
-            message: "Transaction is Pending due to some issue, please retry after sometime",
-        })
-    }
-
         /**
          * 10. Send email notification
          */
-
         await emailService.sendTransactionEmail(req.user.email, req.user.name, amount, toAccount);
 
         return res.status(201).json({
             message: "Transaction completed successfully",
             transaction: transaction
         })
-    } 
+
+    } catch (error) {
+        if (session.inTransaction()) {
+            await session.abortTransaction()
+        }
+        return res.status(400).json({
+            message: "Transaction is Pending due to some issue, please retry after sometime",
+        })
+    } finally {
+        session.endSession()
+    }
+}
 
 async function createInitialFundsTransaction(req, res){
-    const { toAccount, amount, idempotencyKey } = req.body
+    const { toAccount, amount, idempotencyKey } = req.body || {}
 
     if(!toAccount || !amount || !idempotencyKey){
         return res.status(400).json({
@@ -165,7 +165,8 @@ async function createInitialFundsTransaction(req, res){
     }
 
     const fromUserAccount = await accountModel.findOne({
-        user: req.user._id
+        user: req.user._id,
+        
     })
 
     if(!fromUserAccount){
